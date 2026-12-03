@@ -1,0 +1,77 @@
+version: "3.9"
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: proyecto_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${DB_NAME:-minimarket}
+      MYSQL_USER: ${DB_USER:-proyecto_user}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-proyecto_pass}
+    ports:
+      # host:container -> 3307 en el host para no chocar con un MySQL local que ya use 3306.
+      # NOTA (arquitectura de referencia del enunciado): "el cliente solo se comunica con
+      # el contenedor de aplicación; nunca accede directamente a la base de datos". Este
+      # puerto queda abierto solo para que el equipo pueda depurar con un cliente MySQL
+      # durante el desarrollo. Para la demo/sustentación, lo ideal es comentar estas dos
+      # líneas de "ports" (db no necesita exponerse al host; app igual le llega por la red interna).
+      - "3307:3306"
+    volumes:
+      # Volumen con nombre: persiste los datos aunque se borre el contenedor
+      - db_data:/var/lib/mysql
+      # Monta la carpeta sql/ como scripts de inicialización.
+      # MySQL ejecuta los *.sql de esta carpeta EN ORDEN ALFABÉTICO
+      # y SOLO la primera vez que el volumen db_data está vacío.
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    networks:
+      - proyecto_net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-rootpassword}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: proyecto_app
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-minimarket}
+      DB_USER: ${DB_USER:-proyecto_user}
+      DB_PASSWORD: ${DB_PASSWORD:-proyecto_pass}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - proyecto_net
+
+  adminer:
+    # Panel visual para ver/consultar la base de datos desde el navegador.
+    # Útil sobre todo para la demo/sustentación: no hay que instalar nada
+    # aparte, ni tocar código, solo entrar a http://localhost:8080
+    image: adminer:latest
+    container_name: proyecto_adminer
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - proyecto_net
+
+networks:
+  # Red interna: solo los contenedores de este proyecto se ven entre sí por nombre de servicio (db, app)
+  proyecto_net:
+    driver: bridge
+
+volumes:
+  db_data:
